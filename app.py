@@ -1,0 +1,83 @@
+"""気象庁の公開フィードをローカルで表示する小規模サーバー。"""
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import json
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+
+BASE = Path(__file__).parent
+SOURCES = {
+    "気象": "https://www.data.jma.go.jp/developer/xml/feed/extra.xml",
+    "地震・火山": "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml",
+}
+NS = {"a": "http://www.w3.org/2005/Atom"}
+lock = threading.Lock()
+cache = {"sources": [], "entries": []}
+last_refresh = 0.0
+
+
+def fetch_source(item):
+    category, url = item
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "bosai-feed/0.2"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            root = ET.fromstring(response.read())
+        entries = []
+        for entry in root.findall("a:entry", NS):
+            link = entry.find("a:link", NS)
+            href = link.get("href", "") if link is not None else ""
+            if not href.startswith("https://www.data.jma.go.jp/"):
+                href = ""
+            entries.append({
+                "category": category,
+                "title": entry.findtext("a:title", default="", namespaces=NS),
+                "summary": entry.findtext("a:content", default="", namespaces=NS),
+                "author": entry.findtext("a:author/a:name", default="", namespaces=NS),
+                "updated": entry.findtext("a:updated", default="", namespaces=NS),
+                "url": href,
+            })
+        return {"name": category, "ok": True, "updated": root.findtext("a:updated", default="", namespaces=NS)}, entries
+    except (OSError, ValueError, ET.ParseError) as exc:
+        return {"name": category, "ok": False, "error": str(exc)}, []
+
+
+def get_data():
+    global cache, last_refresh
+    with lock:
+        if time.monotonic() - last_refresh >= 60 or not last_refresh:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results = list(pool.map(fetch_source, SOURCES.items()))
+            entries = [entry for _, group in results for entry in group]
+            entries.sort(key=lambda item: item["updated"], reverse=True)
+            cache = {"sources": [status for status, _ in results], "entries": entries,
+                     "retrieved": datetime.now(timezone.utc).isoformat()}
+            last_refresh = time.monotonic()
+        return cache
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/":
+            body = (BASE / "index.html").read_bytes()
+            content_type = "text/html; charset=utf-8"
+        elif self.path == "/api/feed":
+            body = json.dumps(get_data(), ensure_ascii=False).encode("utf-8")
+            content_type = "application/json; charset=utf-8"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    print("ブラウザーで http://127.0.0.1:8765 を開いてください。終了は Ctrl+C")
+    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

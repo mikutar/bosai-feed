@@ -28,3 +28,7 @@ python app.py
 高頻度フィードの掲載範囲はおおむね10分程度で、保証されません（[気象庁 FAQ](https://xml.kishou.go.jp/qanda.html)）。気象庁の[公開電文の利用上の注意](https://xml.kishou.go.jp/xmlpull)・[利用条件](https://www.jma.go.jp/jma/kishou/info/coment.html)に従い、加工した非公式情報として表示します。
 
 検証: `python -m unittest discover -s tests -v`
+
+一括取得の完了時刻に加え、情報源ごとの確認時刻も表示します。更新時刻が古いことだけで配信停止とは判断しません。タイムゾーン付きの時刻はUTCに換算して並べ、時刻不明の項目は末尾に置きます。
+
+追加の検証（Node.jsが必要）: `node tests/status_logic.cjs`（模擬DOM）、`node tests/browser_status.cjs`（Playwrightと対応するChromiumが必要。必要に応じて `CHROMIUM_PATH` を指定。模擬データを使います）。

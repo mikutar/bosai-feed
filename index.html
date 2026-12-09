@@ -6,11 +6,54 @@
 <div class="notice">これはフィードに掲載された発表の履歴です。現在の警報・避難情報を網羅するものではありません。最新状況と避難判断は <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener">気象庁の防災情報</a> と自治体の情報をご確認ください。</div>
 <div class="controls"><input id="query" type="search" placeholder="地域名・キーワードで検索" aria-label="地域名・キーワード"><select id="category" aria-label="情報の種類"><option value="">すべての情報</option><option>気象</option><option>地震・火山</option></select><button id="refresh">更新</button></div>
 <div id="status" class="meta" aria-live="polite">取得中…</div><div id="count" class="meta"></div><section id="results" class="grid" aria-live="polite"></section>
-<footer>出典 <a href="https://xml.kishou.go.jp/xmlpull" target="_blank" rel="noopener">気象庁 防災情報XML</a>。高頻度フィードは毎分更新され、掲載期間は短く、配信の遅延や停止があり得ます。検索は文面の文字列一致です。自動更新は60秒間隔です。</footer></main>
+<footer>出典 <a href="https://xml.kishou.go.jp/xmlpull" target="_blank" rel="noopener">気象庁 防災情報XML</a>。高頻度フィードは毎分更新され、掲載期間は短く、配信の遅延や停止があり得ます。検索は文面の文字列一致です。自動更新は60秒間隔です。更新時刻が5分より古い場合は本ツール独自の目安で注意表示します。気象庁の情報を加工して表示しており、公式サイトではありません。</footer></main>
 <script>
-const status=document.querySelector('#status'), results=document.querySelector('#results'), query=document.querySelector('#query'), category=document.querySelector('#category'), count=document.querySelector('#count');let data=null;
+const status=document.querySelector('#status'), results=document.querySelector('#results'), query=document.querySelector('#query'), category=document.querySelector('#category'), count=document.querySelector('#count');let data=null, loading=false, failed=false;
 const time=s=>{let d=new Date(s);return Number.isNaN(d.valueOf())?'時刻不明':new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',dateStyle:'short',timeStyle:'medium'}).format(d)+' JST'};
-function render(){if(!data)return;results.replaceChildren();const q=query.value.trim().toLocaleLowerCase();const list=data.entries.filter(e=>(!category.value||e.category===category.value)&&(!q||[e.title,e.summary,e.author].join(' ').toLocaleLowerCase().includes(q)));count.textContent=`表示 ${list.length} 件（取得したフィード内）`;if(!list.length){results.textContent='該当する掲載情報はありません。';return}for(const e of list){const card=document.createElement('article');card.className='card';const badge=document.createElement('span');badge.className='badge';badge.textContent=e.category;const h=document.createElement('h2');h.textContent=e.title;const meta=document.createElement('small');meta.textContent=`${time(e.updated)}　${e.author}`;const p=document.createElement('p');p.textContent=e.summary||'概要の記載はありません。原文を確認してください。';card.append(badge,h,meta,p);if(e.url){const a=document.createElement('a');a.href=e.url;a.target='_blank';a.rel='noopener';a.textContent='気象庁の原文を見る ↗';card.append(a)}results.append(card)}}
-async function load(){status.textContent='取得中…';status.className='meta';try{const r=await fetch('/api/feed',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);data=await r.json();status.replaceChildren();const line=document.createElement('div');line.textContent='取得 '+time(data.retrieved);status.append(line);for(const s of data.sources){const item=document.createElement('div');item.textContent=s.ok?`${s.name}　フィード更新 ${time(s.updated)}`:`${s.name}　取得失敗（この種類の情報は表示されていません）`;if(!s.ok)item.className='error';status.append(item)}render()}catch(e){data=null;results.replaceChildren();count.textContent='';status.className='meta error';status.textContent='取得に失敗しました。公式サイトをご確認ください。'}}
-query.addEventListener('input',render);category.addEventListener('change',render);document.querySelector('#refresh').addEventListener('click',load);load();setInterval(load,60000);
+function render(){if(!data)return;results.replaceChildren();const q=query.value.trim().toLocaleLowerCase();const list=data.entries.filter(e=>(!category.value||e.category===category.value)&&(!q||[e.title,e.summary,e.author].join(' ').toLocaleLowerCase().includes(q)));count.textContent=`表示 ${list.length} 件（取得したフィード内）`;if(!list.length){results.textContent='取得できた掲載情報の中に該当する項目はありません。安全や警報なしを意味するものではありません。';return}for(const e of list){const card=document.createElement('article');card.className='card';const badge=document.createElement('span');badge.className='badge';badge.textContent=e.category;const h=document.createElement('h2');h.textContent=e.title;const meta=document.createElement('small');meta.textContent=`発表（フィード記載時刻） ${time(e.updated)}　${e.author}`;const p=document.createElement('p');p.textContent=e.summary||'概要の記載はありません。原文を確認してください。';card.append(badge,h,meta,p);if(e.url){const a=document.createElement('a');a.href=e.url;a.target='_blank';a.rel='noopener';a.textContent='気象庁の原文を見る ↗';card.append(a)}results.append(card)}}
+function renderStatus(){
+  if(!data)return;
+  status.replaceChildren();
+  const line=document.createElement('div');
+  const age=(Date.now()-Date.parse(data.retrieved))/1000;
+  const late=!Number.isFinite(age)||age>120||age< -60;
+  line.textContent='最終取得 '+time(data.retrieved)+(loading?'（更新中）':'');
+  status.append(line);
+  let incomplete=late||failed||!data.sources.length;
+  for(const s of data.sources){
+    const item=document.createElement('div');
+    const feedAge=(Date.now()-Date.parse(s.updated))/1000;
+    const recent=s.freshness==='recent'&&Number.isFinite(feedAge)&&feedAge>=-60&&feedAge<=300;
+    item.textContent=!s.ok?`${s.name}　取得失敗（この種類の情報は表示されていません）`:
+      `${s.name}　フィード更新 ${time(s.updated)}${recent?'':'（古い、または更新時刻が不明）'}`;
+    if(!s.ok||!recent){item.className='error';incomplete=true;}
+    status.append(item);
+  }
+  if(incomplete){
+    const warn=document.createElement('div');warn.className='error';
+    warn.textContent='情報が古い、または不完全な可能性があります。現在の状況は公式サイトで確認してください。';
+    status.prepend(warn);
+  }
+}
+async function load(){
+  if(loading)return;
+  loading=true;
+  if(data)renderStatus();else status.textContent='取得中…';
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),25000);
+  try{
+    const r=await fetch('/api/feed',{cache:'no-store',signal:controller.signal});
+    if(!r.ok)throw Error('HTTP '+r.status);
+    const next=await r.json();
+    if(!Array.isArray(next.sources)||!Array.isArray(next.entries))throw Error('Invalid response');
+    data=next;failed=false;render();
+  }catch(e){
+    failed=true;data=null;results.replaceChildren();count.textContent='';
+    status.className='meta error';status.textContent='取得に失敗しました。公式サイトをご確認ください。';
+  }finally{
+    clearTimeout(timer);loading=false;
+    if(data){status.className='meta';renderStatus();}
+  }
+}
+query.addEventListener('input',render);category.addEventListener('change',render);document.querySelector('#refresh').addEventListener('click',load);load();setInterval(load,60000);setInterval(renderStatus,10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderStatus();load();}});
 </script></body></html>

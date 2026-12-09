@@ -15,9 +15,26 @@ SOURCES = {
     "地震・火山": "https://www.data.jma.go.jp/developer/xml/feed/eqvol.xml",
 }
 NS = {"a": "http://www.w3.org/2005/Atom"}
+# これは本ツール独自の目安であり、気象庁の配信保証ではありません。
+STALE_AFTER_SECONDS = 300
+FUTURE_TOLERANCE_SECONDS = 60
 lock = threading.Lock()
 cache = {"sources": [], "entries": []}
 last_refresh = 0.0
+
+
+def freshness(updated, now):
+    """フィードの更新時刻を取得時刻と区別して評価する。"""
+    try:
+        stamp = datetime.fromisoformat(updated.replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            return "unknown"
+        age = (now - stamp).total_seconds()
+    except (ValueError, TypeError, AttributeError):
+        return "unknown"
+    if age < -FUTURE_TOLERANCE_SECONDS:
+        return "unknown"
+    return "stale" if age > STALE_AFTER_SECONDS else "recent"
 
 
 def fetch_source(item):
@@ -26,6 +43,8 @@ def fetch_source(item):
         request = urllib.request.Request(url, headers={"User-Agent": "bosai-feed/0.2"})
         with urllib.request.urlopen(request, timeout=15) as response:
             root = ET.fromstring(response.read())
+        if root.tag != "{http://www.w3.org/2005/Atom}feed":
+            raise ValueError("Atomフィードではありません")
         entries = []
         for entry in root.findall("a:entry", NS):
             link = entry.find("a:link", NS)
@@ -40,9 +59,14 @@ def fetch_source(item):
                 "updated": entry.findtext("a:updated", default="", namespaces=NS),
                 "url": href,
             })
-        return {"name": category, "ok": True, "updated": root.findtext("a:updated", default="", namespaces=NS)}, entries
+        now = datetime.now(timezone.utc)
+        updated = root.findtext("a:updated", default="", namespaces=NS)
+        state = freshness(updated, now)
+        return {"name": category, "ok": True, "updated": updated,
+                "freshness": state, "checked": now.isoformat()}, entries
     except (OSError, ValueError, ET.ParseError) as exc:
-        return {"name": category, "ok": False, "error": str(exc)}, []
+        return {"name": category, "ok": False, "freshness": "unknown",
+                "checked": datetime.now(timezone.utc).isoformat(), "error": str(exc)}, []
 
 
 def get_data():

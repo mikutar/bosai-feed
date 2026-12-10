@@ -1,0 +1,24 @@
+name: PR2 browser verification
+on:
+  push:
+    branches: [dot/qa-pr2-browser]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Confirm exact original PR2 files
+        run: |
+          git fetch --depth=1 origin be201844258db416c2a718ac629b39f774d0de4c
+          git diff --exit-code be201844258db416c2a718ac629b39f774d0de4c -- .gitignore README.md app.py bosai.py index.html tests
+      - name: Python regressions
+        run: python3 -m unittest discover -s tests -v
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.62.1
+      - name: Install browser
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Browser regressions (synthetic data only)
+        run: node tests/status_logic.cjs && node tests/browser_status.cjs

@@ -23,15 +23,25 @@ cache = {"sources": [], "entries": []}
 last_refresh = 0.0
 
 
-def freshness(updated, now):
-    """フィードの更新時刻を取得時刻と区別して評価する。"""
+def parse_timestamp(updated):
+    """Return an aware UTC timestamp, or None for an invalid source value."""
     try:
         stamp = datetime.fromisoformat(updated.replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            return "unknown"
-        age = (now - stamp).total_seconds()
-    except (ValueError, TypeError, AttributeError):
+        return stamp.astimezone(timezone.utc) if stamp.tzinfo is not None else None
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        return None
+
+
+def entry_sort_key(entry):
+    return parse_timestamp(entry.get("updated")) or datetime.min.replace(tzinfo=timezone.utc)
+
+
+def freshness(updated, now):
+    """フィードの更新時刻を取得時刻と区別して評価する。"""
+    stamp = parse_timestamp(updated)
+    if stamp is None:
         return "unknown"
+    age = (now - stamp).total_seconds()
     if age < -FUTURE_TOLERANCE_SECONDS:
         return "unknown"
     return "stale" if age > STALE_AFTER_SECONDS else "recent"
@@ -76,7 +86,7 @@ def get_data():
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(fetch_source, SOURCES.items()))
             entries = [entry for _, group in results for entry in group]
-            entries.sort(key=lambda item: item["updated"], reverse=True)
+            entries.sort(key=entry_sort_key, reverse=True)
             cache = {"sources": [status for status, _ in results], "entries": entries,
                      "retrieved": datetime.now(timezone.utc).isoformat()}
             last_refresh = time.monotonic()

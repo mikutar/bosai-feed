@@ -18,6 +18,17 @@ class FreshnessTest(unittest.TestCase):
             with self.subTest(stamp=stamp):
                 self.assertEqual(app.freshness(stamp, now), expected)
 
+    def test_chronological_sort(self):
+        entries = [
+            {"updated": "2026-12-07T21:00:00+09:00"},
+            {"updated": "2026-12-07T12:01:00Z"},
+            {"updated": "2026-12-07T23:59:00"},
+            {"updated": "invalid"},
+        ]
+        ordered = sorted(entries, key=app.entry_sort_key, reverse=True)
+        self.assertEqual(ordered[:2], [entries[1], entries[0]])
+        self.assertEqual(ordered[2:], entries[2:])
+
     @patch("app.urllib.request.urlopen")
     def test_invalid_response_not_success(self, open_url):
         open_url.return_value.__enter__.return_value.read.return_value = b"<html/>"

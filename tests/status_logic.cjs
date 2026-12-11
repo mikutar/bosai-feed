@@ -10,7 +10,7 @@ class Element {
  replaceChildren(){this.children=[];this._text='';}
  addEventListener(){}
 }
-const el=Object.fromEntries(['status','results','query','category','count','refresh'].map(x=>['#'+x,new Element()]));
+const el=Object.fromEntries(['status','results','query','category','region','count','refresh'].map(x=>['#'+x,new Element()]));
 const document={querySelector:s=>el[s],createElement:()=>new Element(),addEventListener(){}};
 const script=html.split('<script>')[1].split('</script>')[0].split('query.addEventListener')[0];
 // Run rendering functions in a simulated DOM; no network or live alerts.

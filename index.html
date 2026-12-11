@@ -4,14 +4,53 @@
 :root{font-family:system-ui,sans-serif;color:#1d302e;background:#f4f6f3}body{margin:0}header{background:#173e38;color:white;padding:30px max(24px,calc((100vw - 1080px)/2))}header p{color:#cce1d7;margin:8px 0}h1{font-size:clamp(26px,4vw,38px);margin:0}main{max-width:1080px;margin:auto;padding:24px}.notice{background:#fff4db;border-left:4px solid #d19823;padding:15px;line-height:1.6;border-radius:4px}.controls{display:flex;gap:12px;flex-wrap:wrap;margin:25px 0 12px}input,select,button{font:inherit;padding:12px;border:1px solid #aebfba;border-radius:8px;background:white}input{flex:1;min-width:200px}button{cursor:pointer;color:white;background:#205d51;border-color:#205d51}.meta{font-size:14px;color:#536b64;line-height:1.8}.error{color:#a43727;font-weight:700}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;margin:20px 0}.card{background:white;border:1px solid #dce6e1;border-radius:12px;padding:20px;box-shadow:0 3px 12px #1e3d3010}.badge{display:inline-block;background:#e3f1eb;color:#1b6151;padding:4px 9px;border-radius:20px;font-size:12px;font-weight:700}.card h2{font-size:18px;margin:12px 0}.card p{line-height:1.65;white-space:pre-wrap}.card small{color:#5d7169}.card a,a{color:#176456}.card a{display:block;margin-top:16px}footer{border-top:1px solid #d5e0d9;padding:18px 0;line-height:1.7;font-size:14px}
 </style></head><body><header><h1>日本の防災情報</h1><p>気象庁の発表を時系列で確認</p></header><main>
 <div class="notice">これはフィードに掲載された発表の履歴です。現在の警報・避難情報を網羅するものではありません。最新状況と避難判断は <a href="https://www.jma.go.jp/bosai/" target="_blank" rel="noopener">気象庁の防災情報</a> と自治体の情報をご確認ください。</div>
-<div class="controls"><input id="query" type="search" placeholder="地域名・キーワードで検索" aria-label="地域名・キーワード"><select id="category" aria-label="情報の種類"><option value="">すべての情報</option><option>気象</option><option>地震・火山</option></select><button id="refresh">更新</button></div>
+<div class="controls"><input id="query" type="search" placeholder="地域名・キーワードで検索" aria-label="地域名・キーワード"><select id="region" aria-label="地域の文字検索"><option value="">地域指定なし</option><option value="nagoya">名古屋関連（文字検索）</option></select><select id="category" aria-label="情報の種類"><option value="">すべての情報</option><option>気象</option><option>地震・火山</option></select><button id="refresh">更新</button></div>
+<p id="search-note" class="meta">検索は見出し・概要・発表元に含まれる文字の一致です。発表対象地域を確定するものではありません。</p>
+<div class="notice">名古屋・愛知の公式情報： <a href="https://www.city.nagoya.jp/bousaiportal/index.html" target="_blank" rel="noopener">名古屋市防災ポータル</a> ／ <a href="https://www.pref.aichi.jp/site/aichisaigai-portal/" target="_blank" rel="noopener">愛知県災害関連情報</a>。避難情報は自治体の最新情報をご確認ください。</div>
 <div id="status" class="meta" aria-live="polite">取得中…</div><div id="count" class="meta"></div><section id="results" class="grid" aria-live="polite"></section>
 <footer>出典 <a href="https://xml.kishou.go.jp/xmlpull" target="_blank" rel="noopener">気象庁 防災情報XML</a>。高頻度フィードは毎分更新され、掲載期間は短く、配信の遅延や停止があり得ます。検索は文面の文字列一致です。自動更新は60秒間隔です。更新時刻が5分より古い場合は本ツール独自の目安で注意表示します。気象庁の情報を加工して表示しており、公式サイトではありません。</footer></main>
 <script>
 const status=document.querySelector('#status'), results=document.querySelector('#results'), query=document.querySelector('#query'), category=document.querySelector('#category'), count=document.querySelector('#count');let data=null, loading=false, failed=false;
 const parseTime=s=>typeof s==='string'&&/(Z|[+-]\d{2}:\d{2})$/.test(s)?Date.parse(s):NaN;
 const time=s=>{let d=new Date(parseTime(s));return Number.isNaN(d.valueOf())?'時刻不明':new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',dateStyle:'short',timeStyle:'medium'}).format(d)+' JST'};
-function render(){if(!data)return;results.replaceChildren();const q=query.value.trim().toLocaleLowerCase();const list=data.entries.filter(e=>(!category.value||e.category===category.value)&&(!q||[e.title,e.summary,e.author].join(' ').toLocaleLowerCase().includes(q)));count.textContent=`表示 ${list.length} 件（取得したフィード内）`;if(!list.length){results.textContent='取得できた掲載情報の中に該当する項目はありません。安全や警報なしを意味するものではありません。';return}for(const e of list){const card=document.createElement('article');card.className='card';const badge=document.createElement('span');badge.className='badge';badge.textContent=e.category;const h=document.createElement('h2');h.textContent=e.title;const meta=document.createElement('small');meta.textContent=`発表（フィード記載時刻） ${time(e.updated)}　${e.author}`;const p=document.createElement('p');p.textContent=e.summary||'概要の記載はありません。原文を確認してください。';card.append(badge,h,meta,p);if(e.url){const a=document.createElement('a');a.href=e.url;a.target='_blank';a.rel='noopener';a.textContent='気象庁の原文を見る ↗';card.append(a)}results.append(card)}}
+const region=document.querySelector('#region');
+const normalize=s=>String(s??'').normalize('NFKC').trim().toLocaleLowerCase();
+function matchesText(e,q){
+  if(!q)return true;
+  return [e.title,e.summary,e.author].some(text=>normalize(text).includes(q));
+}
+// These are text hints, not area-code matches. In particular, an epicentre or
+// issuing office does not prove that an alert applies to the city.
+function nagoyaMatch(e){
+  const text=normalize([e.title,e.summary].join(' '));
+  if(text.includes('名古屋'))return '名古屋の文字記載（対象地域は未確認）';
+  const wider=e.category==='気象'?['尾張東部','愛知県西部']:e.category==='地震・火山'?['愛知県西部']:[];
+  const match=wider.find(term=>text.includes(term));
+  if(match)return '広域の文字記載：'+match+'（名古屋市の対象状況は未確認）';
+  if(normalize(e.author).includes('名古屋'))return '発表元の文字記載のみ（名古屋市への発表とは限りません）';
+  return null;
+}
+function render(){
+  if(!data)return;
+  results.replaceChildren();
+  const q=normalize(query.value), nagoya=region.value==='nagoya';
+  const list=data.entries.map(e=>({e,match:nagoya?nagoyaMatch(e):null}))
+    .filter(({e,match})=>(!category.value||e.category===category.value)&&matchesText(e,q)&&(!nagoya||match));
+  count.textContent=`表示 ${list.length} 件（取得したフィード内）`;
+  if(!list.length){results.textContent='取得できた掲載情報の中に該当する項目はありません。安全や警報なしを意味するものではありません。';return}
+  for(const {e,match} of list){
+    const card=document.createElement('article');card.className='card';
+    const badge=document.createElement('span');badge.className='badge';badge.textContent=e.category;
+    const h=document.createElement('h2');h.textContent=e.title;
+    const meta=document.createElement('small');meta.textContent=`発表（フィード記載時刻） ${time(e.updated)}　${e.author}`;
+    const p=document.createElement('p');p.textContent=e.summary||'概要の記載はありません。原文を確認してください。';
+    card.append(badge,h,meta);
+    if(match){const reason=document.createElement('div');reason.className='meta';reason.textContent=match;card.append(reason)}
+    card.append(p);
+    if(e.url){const a=document.createElement('a');a.href=e.url;a.target='_blank';a.rel='noopener';a.textContent='気象庁の原文を見る ↗';card.append(a)}
+    results.append(card)
+  }
+}
 function renderStatus(){
   if(!data)return;
   status.replaceChildren();
@@ -66,5 +105,5 @@ async function load(){
     if(data){status.className='meta';renderStatus();}
   }
 }
-query.addEventListener('input',render);category.addEventListener('change',render);document.querySelector('#refresh').addEventListener('click',load);load();setInterval(load,60000);setInterval(renderStatus,10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderStatus();load();}});
+query.addEventListener('input',render);category.addEventListener('change',render);region.addEventListener('change',render);document.querySelector('#refresh').addEventListener('click',load);load();setInterval(load,60000);setInterval(renderStatus,10000);document.addEventListener("visibilitychange",()=>{if(!document.hidden){renderStatus();load();}});
 </script></body></html>

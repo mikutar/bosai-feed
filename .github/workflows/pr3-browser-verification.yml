@@ -1,0 +1,24 @@
+name: PR3 browser verification
+on:
+  push:
+    branches: [dot/qa-pr3-browser]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Confirm exact PR3 files
+        run: |
+          git fetch --depth=1 origin 3abbed07d7243db58826ccb66b891fae1473fde0
+          git diff --exit-code 3abbed07d7243db58826ccb66b891fae1473fde0 -- .gitignore README.md app.py bosai.py index.html tests
+      - name: Python and simulated DOM regressions
+        run: python3 -m unittest discover -s tests -v && node tests/status_logic.cjs && node tests/region_search.cjs
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.62.1
+      - name: Install browser
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Browser regressions (synthetic data only)
+        run: node tests/browser_status.cjs && node tests/browser_region.cjs

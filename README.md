@@ -29,8 +29,14 @@ python app.py
 
 検証: `python -m unittest discover -s tests -v`
 
+一括取得の完了時刻に加え、情報源ごとの確認時刻も表示します。更新時刻が古いことだけで配信停止とは判断しません。タイムゾーン付きの時刻はUTCに換算して並べ、時刻不明の項目は末尾に置きます。
+
+追加の検証（Node.jsが必要）: `node tests/status_logic.cjs`（模擬DOM）、`node tests/browser_status.cjs`（Playwrightと対応するChromiumが必要。必要に応じて `CHROMIUM_PATH` を指定。模擬データを使います）。
+
 ### 名古屋関連の文字検索
 
 地域の選択欄で名古屋関連のフィード記載を絞り込めます。見出し・概要に名古屋の記載がある場合、広域名が記載される場合、発表元のみに名古屋が記載される場合を区別して表示します。気象の「尾張東部」「愛知県西部」と地震・火山の「愛知県西部」は広域の文字検索候補であり、対象地域の確定ではありません。震源、観測地域、発表元、警報対象を同一視しません。関連する発表でもフィードの文面に地名がなければ検出できないことがあります。現在の避難情報は自治体公式ページを確認してください。
 
 広域名の参考資料（2026-12-10 確認）：[気象庁の発表区域](https://www.jma.go.jp/jma/kishou/know/yougo_hp/shichoson_ichiran.html)、[気象庁の震度観測点](https://www.data.jma.go.jp/eqev/data/kyoshin/jma-shindo.html)。[名古屋市防災ポータル](https://www.city.nagoya.jp/bousaiportal/index.html)、[愛知県災害関連情報](https://www.pref.aichi.jp/site/aichisaigai-portal/)へのリンクを常時表示します。
+
+地域検索の検証: `node tests/region_search.cjs`（模擬DOM）、`node tests/browser_region.cjs`（Playwright、Chromium、模擬データ）。

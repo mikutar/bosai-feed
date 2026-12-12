@@ -40,3 +40,17 @@ python app.py
 広域名の参考資料（2026-12-10 確認）：[気象庁の発表区域](https://www.jma.go.jp/jma/kishou/know/yougo_hp/shichoson_ichiran.html)、[気象庁の震度観測点](https://www.data.jma.go.jp/eqev/data/kyoshin/jma-shindo.html)。[名古屋市防災ポータル](https://www.city.nagoya.jp/bousaiportal/index.html)、[愛知県災害関連情報](https://www.pref.aichi.jp/site/aichisaigai-portal/)へのリンクを常時表示します。
 
 地域検索の検証: `node tests/region_search.cjs`（模擬DOM）、`node tests/browser_region.cjs`（Playwright、Chromium、模擬データ）。
+
+### 開発中：地震電文から名古屋の震度観測地域を区別する
+
+試作モジュール `jma_observation.py` は、気象庁の「震源・震度に関する情報」電文（VXSE53）の
+観測欄から、名古屋の区の記載と愛知県西部の広域記載を別々に判別します。
+震源の地名やコード、観測点コード、発表元から市内の観測を推定しません。
+判別できない・記載がないことは、揺れがなかったことを意味しません。
+現在は単一の通常・発表電文を対象とする未接続の試作で、画面・取得処理への変更や
+訂正・取消の系列処理はありません。テストは人工電文で、現在の状況を示しません。
+
+出典：気象庁「[防災情報XML 技術資料](https://xml.kishou.go.jp/tec_material.html)」の
+2026-12-10版個別コード表（地震火山関連コード表シート24）、2026-12-09版サンプル
+（`32-35_07_06_240613_VXSE53.xml` など）。必要な地域コードと観測欄の構造を抽出・加工しました。
+これは気象庁公式の判別機能ではありません。

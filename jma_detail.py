@@ -12,7 +12,7 @@ _DETAIL_URL = re.compile(
     r"https://www\.data\.jma\.go\.jp/developer/xml/data/[A-Za-z0-9_-]{1,192}\.xml"
 )
 MAX_REQUESTS = 4
-MAX_BYTES = 256 * 1024
+MAX_BYTES = 512 * 1024
 BATCH_SECONDS = 8.0
 SOCKET_SECONDS = 3.0
 

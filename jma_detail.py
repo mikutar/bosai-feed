@@ -1,4 +1,8 @@
 """Bounded VXSE53 detail retrieval prototype, not wired to the live feed."""
+from collections import deque
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from threading import Lock
 from http.client import HTTPException
 import re
 from time import monotonic
@@ -15,11 +19,34 @@ MAX_REQUESTS = 4
 MAX_BYTES = 512 * 1024
 BATCH_SECONDS = 8.0
 SOCKET_SECONDS = 3.0
+CACHE_SECONDS = 120
+CACHE_ENTRIES = 32
+FAILURE_SECONDS = 60
+BUSY_SECONDS = 300
+MINUTE_REQUESTS = 8
+DAY_BYTES = 256 * 1024 * 1024
 
 
 class DetailResult(NamedTuple):
     status: str
     bulletin: Optional[SeriesBulletin] = None
+    cache_age_seconds: Optional[float] = None
+    retry_seconds: Optional[float] = None
+
+
+def _busy_delay(value):
+    """Respect longer Retry-After values; malformed values use the local floor."""
+    if value:
+        value = value.strip()
+        if re.fullmatch(r"[0-9]+", value):
+            return max(BUSY_SECONDS, float(value))
+        try:
+            target = parsedate_to_datetime(value)
+            if target.tzinfo is not None:
+                return max(BUSY_SECONDS, (target - datetime.now(timezone.utc)).total_seconds())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return BUSY_SECONDS
 
 
 class _NoRedirects(HTTPRedirectHandler):
@@ -65,7 +92,10 @@ def _fetch(url, deadline):
                 return DetailResult("failed")
     except HTTPError as exc:
         exc.close()
-        return DetailResult("upstream_busy" if exc.code in (429, 503) else "failed")
+        if exc.code in (429, 503):
+            delay = _busy_delay((exc.headers or {}).get("Retry-After"))
+            return DetailResult("upstream_busy", retry_seconds=delay)
+        return DetailResult("failed")
     except (OSError, HTTPException, ValueError):
         return DetailResult("failed")
     try:
@@ -73,34 +103,89 @@ def _fetch(url, deadline):
         if "\x00" in text or "<!DOCTYPE" in text:
             return DetailResult("failed")
         bulletin = read_vxse53(bytes(payload))
-    except ValueError:
+    except (ValueError, LookupError):
         return DetailResult("failed")
     if bulletin is None:
         return DetailResult("unsupported")
     return DetailResult("received", bulletin)
 
 
-def fetch_details(links: Sequence[str]) -> dict[str, DetailResult]:
-    """Fetch only preselected VXSE53 candidates, at most once per unique URL.
+class _DetailPool:
+    """One process-local pool for the sole allowed detail origin."""
 
-    Input order is the caller's priority; it is not bulletin chronology.
-    Only received means a scoped envelope was read, not that coverage or
-    observations are current. Preserve failed/deferred results in the caller.
+    def __init__(self):
+        self.lock = Lock()
+        self.cache = {}
+        self.failed_until = {}
+        self.busy_until = 0.0
+        self.minute = deque()
+        self.day = deque()
+
+    def _reserve(self, now):
+        # Charge the maximum application body, including the oversize probe,
+        # even on failure. This bounds the ledger and needs no success refund.
+        while self.minute and now - self.minute[0] >= 60:
+            self.minute.popleft()
+        while self.day and now - self.day[0] >= 86400:
+            self.day.popleft()
+        if (len(self.minute) >= MINUTE_REQUESTS
+                or (len(self.day) + 1) * (MAX_BYTES + 1) > DAY_BYTES):
+            return False
+        self.minute.append(now)
+        self.day.append(now)
+        return True
+
+    def poll(self, links):
+        # Serialize overlapping polls, including their cooldown and accounting.
+        deadline = monotonic() + BATCH_SECONDS
+        with self.lock:
+            results = {}
+            attempts = 0
+            for url in links:
+                if url in results:
+                    continue
+                now = monotonic()
+                if not _DETAIL_URL.fullmatch(url):
+                    results[url] = DetailResult("invalid_url")
+                    continue
+                if url in self.cache:
+                    stored, bulletin = self.cache[url]
+                    if 0 <= now - stored < CACHE_SECONDS:
+                        results[url] = DetailResult("cached", bulletin, now - stored)
+                        continue
+                    del self.cache[url]  # never fall back after a failed refresh
+                if (now >= deadline or attempts >= MAX_REQUESTS
+                        or now < self.busy_until or now < self.failed_until.get(url, 0)
+                        or not self._reserve(now)):
+                    results[url] = DetailResult("deferred")
+                    continue
+                attempts += 1
+                result = _fetch(url, deadline)
+                results[url] = result
+                finished = monotonic()
+                self.failed_until.pop(url, None)
+                if result.status == "received":
+                    if len(self.cache) >= CACHE_ENTRIES:
+                        del self.cache[next(iter(self.cache))]
+                    self.cache[url] = (finished, result.bulletin)
+                elif result.status == "upstream_busy":
+                    self.busy_until = finished + result.retry_seconds
+                elif result.status != "deferred":
+                    # At most two minute windows of failures can be active.
+                    self.failed_until = {k: t for k, t in self.failed_until.items()
+                                         if t > finished}
+                    self.failed_until[url] = finished + FAILURE_SECONDS
+            return results
+
+
+_pool = _DetailPool()
+
+
+def fetch_details(links: Sequence[str]) -> dict[str, DetailResult]:
+    """Fetch prioritized VXSE53 URLs. Only 'received' is a new network read.
+
+    'cached' is historical input, never evidence of a fresh check. Neither
+    status guarantees complete coverage or a current observation. Keep every
+    failed/deferred status. The pool does not survive process restarts.
     """
-    results = {}
-    attempts = 0
-    busy = False
-    deadline = monotonic() + BATCH_SECONDS
-    for url in links:
-        if url in results:
-            continue
-        if not _DETAIL_URL.fullmatch(url):
-            result = DetailResult("invalid_url")
-        elif busy or attempts >= MAX_REQUESTS or monotonic() >= deadline:
-            result = DetailResult("deferred")
-        else:
-            attempts += 1
-            result = _fetch(url, deadline)
-            busy = result.status == "upstream_busy"
-        results[url] = result
-    return results
+    return _pool.poll(links)

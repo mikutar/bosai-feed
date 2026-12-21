@@ -143,6 +143,20 @@ class PollTest(TestCase):
         self.assertEqual(self.read(2).status, "received")
         self.assertEqual(self.open.call_count, 2)
 
+    def test_asctime_retry_is_utc_across_urls(self):
+        from datetime import datetime, timezone
+        with mock.patch("jma_detail.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 17, 11, 25, tzinfo=timezone.utc)
+            self.open.side_effect = [
+                HTTPError(url(1), 503, "busy", {"Retry-After": "Thu Dec 17 11:35:00 2026"}, BytesIO()),
+                Response(url(2), data())]
+            self.assertEqual(self.read(1).status, "upstream_busy")
+            self.now = 599
+            self.assertEqual(self.read(2).status, "deferred")
+            self.assertEqual(self.open.call_count, 1)
+            self.now = 600
+            self.assertEqual(self.read(2).status, "received")
+
     def test_busy_floor_even_when_retry_header_is_short_or_malformed(self):
         from jma_detail import _busy_delay
         for delay in ("2", "???", None, "Thu, 01 Jan 1970 00:00:00 GMT"):

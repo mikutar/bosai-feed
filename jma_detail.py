@@ -42,6 +42,12 @@ def _busy_delay(value):
             return max(BUSY_SECONDS, float(value))
         try:
             target = parsedate_to_datetime(value)
+            # RFC 9110 section 5.6.7: obsolete asctime-date has implicit UTC.
+            if target.tzinfo is None and re.fullmatch(
+                r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
+                r"(?: [1-9]|[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}", value
+            ):
+                target = target.replace(tzinfo=timezone.utc)
             if target.tzinfo is not None:
                 return max(BUSY_SECONDS, (target - datetime.now(timezone.utc)).total_seconds())
         except (ValueError, TypeError, OverflowError):

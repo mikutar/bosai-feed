@@ -119,7 +119,9 @@ def _fetch(url, deadline):
 class _DetailPool:
     """One process-local pool for the sole allowed detail origin."""
 
-    def __init__(self):
+    def __init__(self, gate=None):
+        self.gate = gate
+        self.gate_broken = False
         self.lock = Lock()
         self.cache = {}
         self.failed_until = {}
@@ -165,6 +167,16 @@ class _DetailPool:
                         or not self._reserve(now)):
                     results[url] = DetailResult("deferred")
                     continue
+                if self.gate is not None:
+                    import sqlite3
+                    try:
+                        admitted = not self.gate_broken and self.gate.reserve(
+                            MINUTE_REQUESTS, DAY_BYTES // (MAX_BYTES + 1))
+                    except (sqlite3.Error, ValueError, OSError, OverflowError):
+                        admitted = False
+                    if not admitted:
+                        results[url] = DetailResult("deferred")
+                        continue
                 attempts += 1
                 result = _fetch(url, deadline)
                 results[url] = result
@@ -176,6 +188,11 @@ class _DetailPool:
                     self.cache[url] = (finished, result.bulletin)
                 elif result.status == "upstream_busy":
                     self.busy_until = finished + result.retry_seconds
+                    if self.gate is not None:
+                        try:
+                            self.gate.busy(result.retry_seconds)
+                        except (sqlite3.Error, ValueError, OSError, OverflowError):
+                            self.gate_broken = True
                 elif result.status != "deferred":
                     # At most two minute windows of failures can be active.
                     self.failed_until = {k: t for k, t in self.failed_until.items()

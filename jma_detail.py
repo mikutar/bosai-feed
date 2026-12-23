@@ -182,17 +182,20 @@ class _DetailPool:
                 results[url] = result
                 finished = monotonic()
                 self.failed_until.pop(url, None)
+                if self.gate is not None:
+                    try:
+                        if result.status == "upstream_busy":
+                            self.gate.busy(result.retry_seconds)
+                        else:
+                            self.gate.finish()
+                    except (sqlite3.Error, ValueError, OSError, OverflowError):
+                        self.gate_broken = True
                 if result.status == "received":
                     if len(self.cache) >= CACHE_ENTRIES:
                         del self.cache[next(iter(self.cache))]
                     self.cache[url] = (finished, result.bulletin)
                 elif result.status == "upstream_busy":
                     self.busy_until = finished + result.retry_seconds
-                    if self.gate is not None:
-                        try:
-                            self.gate.busy(result.retry_seconds)
-                        except (sqlite3.Error, ValueError, OSError, OverflowError):
-                            self.gate_broken = True
                 elif result.status != "deferred":
                     # At most two minute windows of failures can be active.
                     self.failed_until = {k: t for k, t in self.failed_until.items()

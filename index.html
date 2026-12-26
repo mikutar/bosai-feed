@@ -47,6 +47,14 @@ function render(){
     card.append(badge,h,meta);
     if(match){const reason=document.createElement('div');reason.className='meta';reason.textContent=match;card.append(reason)}
     card.append(p);
+    if(e.category==='地震・火山' && /地震|震度|震源/.test(e.title)){
+      const detail=document.createElement('p');
+      detail.textContent='詳細未確認：この画面では各地の観測震度を確認していません。 ';
+      const official=document.createElement('a');
+      official.href='https://www.jma.go.jp/bosai/map.html#contents=earthquake_map';
+      official.textContent='気象庁の地震情報で確認';
+      detail.append(official);card.append(detail);
+    }
     if(e.url){const a=document.createElement('a');a.href=e.url;a.target='_blank';a.rel='noopener';a.textContent='気象庁の原文を見る ↗';card.append(a)}
     results.append(card)
   }

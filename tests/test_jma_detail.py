@@ -115,6 +115,40 @@ class PollTest(TestCase):
         self.assertEqual((failed.status, failed.bulletin), ("failed", None))
         self.assertIsNone(self.read(1).bulletin)
 
+    def test_ordered_store_does_not_confirm_old_success_after_detail_failure(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from jma_series_store import record_batch
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "order.sqlite"
+            current = data("2026-01-01T01:05:00Z")
+            later = data("2026-01-01T01:08:00Z")
+            self.open.side_effect = [Response(url(1), current), TimeoutError,
+                                     Response(url(1), data()), Response(url(2), later),
+                                     Response(url(3), data("2026-01-01T01:09:00Z", info_type="取消", body=False)),
+                                     Response(url(4), current)]
+            def accepted(index):
+                result = self.read(index)
+                self.assertEqual(result.status, "received")
+                return record_batch(path, [result.bulletin])[result.bulletin.key]
+
+            first = accepted(1)
+            self.assertIsNotNone(first.observation)
+            self.now = 120
+            failed = self.read(1)
+            self.assertEqual((failed.status, failed.bulletin), ("failed", None))
+            self.now = 180
+            older = accepted(1)
+            self.assertEqual(older.issued_at, first.issued_at)
+            self.assertIsNone(older.observation)
+            newer = accepted(2)
+            self.assertGreater(newer.issued_at, first.issued_at)
+            self.assertIsNotNone(newer.observation)
+            self.assertEqual(accepted(3).state, "cancelled")
+            ignored = accepted(4)
+            self.assertEqual((ignored.state, ignored.observation), ("cancelled", None))
+
     def test_cache_capacity_and_no_extra_charge_on_hit(self):
         with mock.patch("jma_detail.CACHE_ENTRIES", 2):
             for i in (1, 2, 3, 2, 1):

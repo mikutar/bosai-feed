@@ -32,14 +32,22 @@ const html=fs.readFileSync(path.join(__dirname,'..','index.html'));
   let browser;
   try{
     browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
-    const page=await browser.newPage({viewport:{width:390,height:844}});
+    const origin='http://127.0.0.1:'+server.address().port;
+    const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+    const unexpected=[];
+    await context.route('**/*',route=>{
+      if(new URL(route.request().url()).origin===origin)return route.continue();
+      unexpected.push(route.request().url());return route.abort();
+    });
+    const page=await context.newPage();
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.goto(origin);
     await page.locator('#count').getByText('表示 9 件（取得したフィード内）').waitFor();
     const cards=page.locator('#results article');
     const check=cards.filter({hasText:'模擬：愛知県東部を震源、観測点あり'});
     await check.getByText(/詳細未確認/).waitFor();
     assert.equal(await check.getByRole('link',{name:'気象庁の地震情報で確認'}).getAttribute('href'),'https://www.jma.go.jp/bosai/map.html#contents=earthquake_map');
+    assert.equal(await cards.filter({hasText:'模擬：名古屋市'}).getByText(/詳細未確認/).count(),0);
     assert.match(await cards.filter({hasText:'ＡＢＣ'}).innerText(),/時刻不明/);
     await page.locator('#region').selectOption('nagoya');
     assert.equal(await cards.count(),5);
@@ -74,6 +82,7 @@ const html=fs.readFileSync(path.join(__dirname,'..','index.html'));
     assert.equal(await cards.count(),3);
     assert.match(await page.locator('#status').innerText(),/不完全/);
     assert.deepEqual(errors,[]);
+    assert.deepEqual(unexpected,[]);
     console.log('Browser: Nagoya text matches, wider area, issuer only, unrelated, category, NFKC, empty warning, official links, failure, mobile/desktop and strict dates PASS');
   }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1});

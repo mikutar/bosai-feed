@@ -36,6 +36,7 @@ assert.match(s,/広域の文字記載：愛知県西部/);
 assert.match(s,/発表元の文字記載のみ/);
 assert.match(s,/名古屋千種区日和町/);
 const observedCard=el['#results'].children.find(c=>c.textContent.includes('日和町'));
+assert.match(observedCard.textContent,/発表時の概要（現在の観測値ではありません）：/);
 assert.match(observedCard.textContent,/詳細未確認/);
 assert.equal(observedCard.children.flatMap(c=>c.children).find(c=>c.textContent==='気象庁の地震情報で確認').href,'https://www.jma.go.jp/bosai/map.html#contents=earthquake_map');
 assert.ok(!el['#results'].children.find(c=>c.textContent.includes('尾張東部')).textContent.includes('詳細未確認'));

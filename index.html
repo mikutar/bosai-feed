@@ -48,6 +48,7 @@ function render(){
     if(match){const reason=document.createElement('div');reason.className='meta';reason.textContent=match;card.append(reason)}
     card.append(p);
     if(e.category==='地震・火山' && /地震|震度|震源/.test(e.title)){
+      if(e.summary)p.textContent='発表時の概要（現在の観測値ではありません）：'+e.summary;
       const detail=document.createElement('p');
       detail.textContent='詳細未確認：この画面では各地の観測震度を確認していません。 ';
       const official=document.createElement('a');

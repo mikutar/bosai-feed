@@ -69,6 +69,10 @@ def fetch_source(item):
                 "updated": entry.findtext("a:updated", default="", namespaces=NS),
                 "url": href,
             })
+            record = entries[-1]
+            if category == "地震・火山" and any(word in record["title"] for word in ("地震", "震度", "震源")):
+                # Atom freshness cannot confirm separately fetched observations.
+                record["observation_detail"] = {"state": "not_fetched", "expires_at": None}
         now = datetime.now(timezone.utc)
         updated = root.findtext("a:updated", default="", namespaces=NS)
         state = freshness(updated, now)

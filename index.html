@@ -50,7 +50,9 @@ function render(){
     if(e.category==='地震・火山' && /地震|震度|震源/.test(e.title)){
       if(e.summary)p.textContent='発表時の概要（現在の観測値ではありません）：'+e.summary;
       const detail=document.createElement('p');
-      detail.textContent='詳細未確認：この画面では各地の観測震度を確認していません。 ';
+      detail.textContent=e.observation_detail?.state==='not_fetched'
+        ? '詳細未確認：各地の観測震度を含む詳細電文は取得していません。 '
+        : '詳細未確認：この画面では各地の観測震度を確認していません。 ';
       const official=document.createElement('a');
       official.href='https://www.jma.go.jp/bosai/map.html#contents=earthquake_map';
       official.textContent='気象庁の地震情報で確認';

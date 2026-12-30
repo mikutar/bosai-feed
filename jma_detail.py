@@ -32,6 +32,13 @@ class DetailResult(NamedTuple):
     bulletin: Optional[SeriesBulletin] = None
     cache_age_seconds: Optional[float] = None
     retry_seconds: Optional[float] = None
+    # Process-local deadline; never serialize as a wall-clock timestamp.
+    expires_monotonic: Optional[float] = None
+
+    def remaining_seconds(self):
+        if self.expires_monotonic is None:
+            return 0.0
+        return max(0.0, self.expires_monotonic - monotonic())
 
 
 def _busy_delay(value):
@@ -159,7 +166,8 @@ class _DetailPool:
                 if url in self.cache:
                     stored, bulletin = self.cache[url]
                     if 0 <= now - stored < CACHE_SECONDS:
-                        results[url] = DetailResult("cached", bulletin, now - stored)
+                        results[url] = DetailResult("cached", bulletin, now - stored,
+                                                    expires_monotonic=stored + CACHE_SECONDS)
                         continue
                     del self.cache[url]  # never fall back after a failed refresh
                 if (now >= deadline or attempts >= MAX_REQUESTS
@@ -194,6 +202,7 @@ class _DetailPool:
                     if len(self.cache) >= CACHE_ENTRIES:
                         del self.cache[next(iter(self.cache))]
                     self.cache[url] = (finished, result.bulletin)
+                    results[url] = result._replace(expires_monotonic=finished + CACHE_SECONDS)
                 elif result.status == "upstream_busy":
                     self.busy_until = finished + result.retry_seconds
                 elif result.status != "deferred":

@@ -104,12 +104,17 @@ class PollTest(TestCase):
 
     def test_hit_is_not_new_confirmation_and_cannot_extend_ttl(self):
         original = self.read(1)
+        self.assertEqual(original.remaining_seconds(), 120)
         for self.now in (45, 119):
             hit = self.read(1)
             self.assertEqual((hit.status, hit.cache_age_seconds), ("cached", self.now))
             self.assertEqual(hit.bulletin, original.bulletin)
+            self.assertEqual(hit.expires_monotonic, original.expires_monotonic)
+            self.assertEqual(hit.remaining_seconds(), 120 - self.now)
         self.assertEqual(self.open.call_count, 1)
         self.now = 120
+        self.assertEqual(hit.remaining_seconds(), 0)
+        self.assertEqual(original.remaining_seconds(), 0)
         self.open.side_effect = TimeoutError
         failed = self.read(1)
         self.assertEqual((failed.status, failed.bulletin), ("failed", None))

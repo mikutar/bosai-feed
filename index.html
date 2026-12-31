@@ -50,9 +50,18 @@ function render(){
     if(e.category==='地震・火山' && /地震|震度|震源/.test(e.title)){
       if(e.summary)p.textContent='発表時の概要（現在の観測値ではありません）：'+e.summary;
       const detail=document.createElement('p');
-      detail.textContent=e.observation_detail?.state==='not_fetched'
-        ? '詳細未確認：各地の観測震度を含む詳細電文は取得していません。 '
-        : '詳細未確認：この画面では各地の観測震度を確認していません。 ';
+      const labels={
+        not_fetched:'詳細未確認：各地の観測震度を含む詳細電文は取得していません。',
+        failed:'詳細取得失敗：各地の観測震度は未確認です。',
+        deferred:'詳細取得待ち：各地の観測震度は未確認です。',
+        expired:'詳細の確認期限を過ぎました。各地の観測震度は未確認です。',
+        cancelled:'この電文の系列には取消の発表があります。各地の観測震度は表示しません。'
+      };
+      const d=e.observation_detail;
+      // Historical receipt is safe to describe even after transit or tab suspension.
+      detail.textContent=(d?.state==='accepted_report'
+        ? '受理した詳細電文の発表時刻：'+time(d.issued_at)+'。現在の観測値は表示しません。'
+        : Object.hasOwn(labels,d?.state)?labels[d.state]:'詳細未確認：この画面では各地の観測震度を確認していません。')+' ';
       const official=document.createElement('a');
       official.href='https://www.jma.go.jp/bosai/map.html#contents=earthquake_map';
       official.textContent='気象庁の地震情報で確認';

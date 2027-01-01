@@ -66,3 +66,27 @@ class SeriesStoreTest(TestCase):
         with self.assertRaises(sqlite3.DatabaseError):
             record_batch(self.path, [read_vxse53(data())])
         self.assertEqual(self.path.read_bytes(), b"not a database")
+
+    def test_existing_only_never_bootstraps_missing_file_or_table(self):
+        batch = [read_vxse53(data())]
+        with self.assertRaises(sqlite3.OperationalError):
+            record_batch(self.path, batch, existing_only=True)
+        self.assertFalse(self.path.exists())
+        self.path.touch()
+        with self.assertRaises(sqlite3.OperationalError):
+            record_batch(self.path, batch, existing_only=True)
+        self.assertEqual(self.path.read_bytes(), b"")
+
+    def test_existing_only_retains_cancel_and_propagates_write_failure(self):
+        cancel = read_vxse53(data("2026-01-01T01:05:00Z", info_type="取消"))
+        record_batch(self.path, [cancel])
+        self.assertEqual(record_batch(self.path, [read_vxse53(data())],
+                                      existing_only=True)[cancel.key], cancel)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TRIGGER refuse BEFORE UPDATE ON vxse53_order_v1 "
+                       "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        with self.assertRaises(sqlite3.DatabaseError):
+            record_batch(self.path, [read_vxse53(data("2026-01-01T01:06:00Z"))],
+                         existing_only=True)
+        self.assertEqual(record_batch(self.path, [read_vxse53(data())],
+                                      existing_only=True)[cancel.key], cancel)

@@ -33,7 +33,8 @@ class StoreCapacityError(ValueError):
     """State could not be stored without discarding an earlier series."""
 
 
-def record_batch(path: Path, batch: Sequence[SeriesBulletin]) -> dict[SeriesKey, SeriesBulletin]:
+def record_batch(path: Path, batch: Sequence[SeriesBulletin], *,
+                 existing_only: bool = False) -> dict[SeriesKey, SeriesBulletin]:
     """Commit a batch before returning its latest-in-series records.
 
     If only an older bulletin was seen, the returned newer stored record has
@@ -45,9 +46,12 @@ def record_batch(path: Path, batch: Sequence[SeriesBulletin]) -> dict[SeriesKey,
         raise StoreCapacityError("Too many bulletins in one batch")
     if not batch:
         return {}
-    with closing(sqlite3.connect(path, timeout=2)) as db, db:
+    # mode=rw checks existence atomically at open, unlike path.exists().
+    target = path.absolute().as_uri() + "?mode=rw" if existing_only else path
+    with closing(sqlite3.connect(target, timeout=2, uri=existing_only)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute(_SCHEMA)
+        if not existing_only:
+            db.execute(_SCHEMA)
         results: dict[SeriesKey, SeriesBulletin] = {}
         before = {}
         for bulletin in batch:

@@ -39,3 +39,19 @@ class DetailProjection(TestCase):
             cancel=read_vxse53(data("2026-01-01T01:06:00Z",info_type="取消",body=False))
             record_batch(path,[cancel])
             self.assertEqual(project(result,record_batch(path,[b])[b.key])["state"],"cancelled")
+
+    def test_restored_snapshot_is_not_evidence_of_continuity(self):
+        old = read_vxse53(data())
+        cancel = read_vxse53(data("2026-01-01T01:06:00Z", info_type="取消", body=False))
+        with TemporaryDirectory() as tmp:
+            live = Path(tmp) / "live.sqlite"
+            restored = Path(tmp) / "restored.sqlite"
+            record_batch(live, [old])
+            restored.write_bytes(live.read_bytes())  # closed, pre-cancellation snapshot
+            record_batch(live, [cancel], existing_only=True)
+            self.assertEqual(record_batch(live, [old], existing_only=True)[old.key], cancel)
+            self.assertEqual(record_batch(restored, [old], existing_only=True)[old.key], old)
+        atom = {"entries": [{"url": "quake", "observation_detail": {"state": "not_fetched"}}]}
+        with mock.patch.object(app, "cache", atom), mock.patch.object(app, "last_refresh", 100), \
+                mock.patch("app.time.monotonic", return_value=100):
+            self.assertEqual(app.get_data()["entries"][0]["observation_detail"], {"state": "not_fetched"})

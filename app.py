@@ -69,6 +69,10 @@ def fetch_source(item):
                 "updated": entry.findtext("a:updated", default="", namespaces=NS),
                 "url": href,
             })
+            record = entries[-1]
+            if category == "地震・火山" and any(word in record["title"] for word in ("地震", "震度", "震源")):
+                # Atom freshness cannot confirm separately fetched observations.
+                record["observation_detail"] = {"state": "not_fetched", "expires_at": None}
         now = datetime.now(timezone.utc)
         updated = root.findtext("a:updated", default="", namespaces=NS)
         state = freshness(updated, now)
@@ -79,7 +83,39 @@ def fetch_source(item):
                 "checked": datetime.now(timezone.utc).isoformat(), "error": str(exc)}, []
 
 
-def get_data():
+def project_details(snapshot, observations):
+    """Project verified worker results at response time, never into the Atom cache.
+
+    observations maps the exact detail URL to (DetailResult, accepted SeriesBulletin).
+    The accepted record must come from the ordering store, not the HTTP response.
+    Until the durable worker is integrated the live map is empty. No derived
+    intensity leaves this endpoint, even when an accepted report is available.
+    """
+    import math
+    entries = []
+    for entry in snapshot["entries"]:
+        pair = observations.get(entry.get("url")) if "observation_detail" in entry else None
+        if pair is None:
+            entries.append(entry)
+            continue
+        result, accepted = pair
+        detail = {"state": "unverified", "remaining_ms": 0}
+        if result.status in ("failed", "deferred", "upstream_busy", "oversize"):
+            detail["state"] = "failed" if result.status in ("failed", "oversize") else "deferred"
+        elif result.status in ("received", "cached") and result.bulletin is not None:
+            if accepted and accepted.key == result.bulletin.key and accepted.state == "cancelled":
+                detail["state"] = "cancelled"
+            elif (accepted == result.bulletin and accepted.state == "published"
+                  and accepted.observation is not None):
+                remaining = result.remaining_seconds()
+                ms = int(remaining * 1000) if math.isfinite(remaining) and 0 < remaining <= 120 else 0
+                detail = {"state": "accepted_report" if ms else "expired", "remaining_ms": ms,
+                          "issued_at": accepted.issued_at.isoformat()}
+        entries.append({**entry, "observation_detail": detail})
+    return {**snapshot, "entries": entries}
+
+
+def get_data(observations=None):
     global cache, last_refresh
     with lock:
         if time.monotonic() - last_refresh >= 60 or not last_refresh:
@@ -90,7 +126,7 @@ def get_data():
             cache = {"sources": [status for status, _ in results], "entries": entries,
                      "retrieved": datetime.now(timezone.utc).isoformat()}
             last_refresh = time.monotonic()
-        return cache
+        return project_details(cache, observations or {})
 
 
 class Handler(BaseHTTPRequestHandler):
